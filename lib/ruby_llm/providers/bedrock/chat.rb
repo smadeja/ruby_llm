@@ -13,6 +13,25 @@ module RubyLLM
             req.headers.merge! build_headers(signature.headers, streaming: block_given?)
             req.headers = additional_headers.merge(req.headers) unless additional_headers.empty?
           end
+
+          # TODO: figure out a better condition?
+          if payload[:tool_choice] == {
+            "type": "tool",
+            "name": "structured_output"
+          }
+
+            tool_use = response.body["content"].find do |element|
+              element["name"] == "structured_output"
+            end
+
+            structured_output = tool_use["input"]
+
+            response.body["content"] = [{
+              "type" => "text",
+              "text" => JSON.dump(structured_output)
+            }]
+          end
+
           Anthropic::Chat.parse_completion_response response
         end
 
@@ -47,6 +66,18 @@ module RubyLLM
 
           build_base_payload(chat_messages, model).tap do |payload|
             Anthropic::Chat.add_optional_fields(payload, system_content:, tools:, temperature:)
+
+            if schema
+              payload[:tools] = [{
+                "name" => "structured_output",
+                "input_schema" => schema,
+              }]
+
+              payload[:tool_choice] = {
+                "type": "tool",
+                "name": "structured_output"
+              }
+            end
           end
         end
 
